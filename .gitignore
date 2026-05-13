@@ -1,0 +1,11 @@
+# Local secrets / overrides
+site/config.local.js
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log

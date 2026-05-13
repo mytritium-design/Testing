@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dashboard assessment RTM/PKM CS</title>
+  <style>
+    :root{color-scheme:dark}
+    body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b1220;color:#e5e7eb;margin:0}
+    .wrap{max-width:1200px;margin:0 auto;padding:24px}
+    h1{margin:0 0 8px;font-size:32px}.muted{color:#94a3b8}.small{font-size:13px;color:#94a3b8}
+    .top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:20px}
+    .actions{display:flex;gap:10px;flex-wrap:wrap}.btn{border:1px solid #334155;background:#111827;color:#e5e7eb;padding:10px 14px;border-radius:10px;cursor:pointer;text-decoration:none}.btn.primary{background:#2563eb;border-color:#2563eb}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:18px 0 24px}
+    .card{background:#111827;border:1px solid #23314b;border-radius:18px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+    .metric{font-size:30px;font-weight:800;margin-top:6px}.label{color:#94a3b8;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+    .layout{display:grid;grid-template-columns:2fr 1fr;gap:16px}.stack{display:grid;gap:16px}
+    table{width:100%;border-collapse:collapse}.table-wrap{overflow:auto} th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #243244;font-size:14px;vertical-align:top} th{color:#93c5fd;font-weight:700;position:sticky;top:0;background:#111827}
+    .pill{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px;font-weight:700}.ok{background:#052e1a;color:#86efac}.warn{background:#3b2f08;color:#fde68a}.bad{background:#3f1010;color:#fca5a5}.neutral{background:#172033;color:#cbd5e1}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.empty{color:#94a3b8;padding:8px 0}
+    @media (max-width: 900px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>Dashboard del assessment</h1>
+        <div class="muted">Seguimiento de quién lo prueba, cuánto tarda y qué resultado obtiene.</div>
+        <div class="small" id="generatedAt"></div>
+      </div>
+      <div class="actions">
+        <a class="btn" href="/en/" target="_blank" rel="noopener">Abrir assessment EN</a>
+        <a class="btn" href="/es/" target="_blank" rel="noopener">Abrir assessment ES</a>
+        <button class="btn primary" id="refreshBtn">Actualizar</button>
+      </div>
+    </div>
+
+    <div class="grid" id="metrics"></div>
+
+    <div class="layout">
+      <div class="stack">
+        <section class="card">
+          <h2>Últimos resultados por técnico</h2>
+          <div class="table-wrap"><table id="latestTable"></table></div>
+        </section>
+        <section class="card">
+          <h2>Histórico de envíos</h2>
+          <div class="table-wrap"><table id="submissionsTable"></table></div>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card">
+          <h2>Inicios recientes</h2>
+          <div class="table-wrap"><table id="startsTable"></table></div>
+        </section>
+        <section class="card">
+          <h2>Logins recientes</h2>
+          <div class="table-wrap"><table id="loginsTable"></table></div>
+        </section>
+      </div>
+    </div>
+  </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/config.js"></script>
+<script src="/assessment-api.js"></script>
+<script>
+const fmtDate=(v)=>{if(!v) return '—'; const d=new Date(v); return isNaN(d)?String(v):d.toLocaleString()}
+const fmtDuration=(s)=>{if(s===null||s===undefined||isNaN(s)) return '—'; s=Math.round(Number(s)); const m=Math.floor(s/60), sec=s%60; return `${m}m ${String(sec).padStart(2,'0')}s`}
+const pill=(text,cls='neutral')=>`<span class="pill ${cls}">${text}</span>`
+function metric(label,value,sub=''){return `<div class="card"><div class="label">${label}</div><div class="metric">${value ?? '—'}</div>${sub?`<div class="small">${sub}</div>`:''}</div>`}
+function esc(s){return String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
+function renderTable(el, columns, rows, empty='Sin datos'){ if(!rows.length){el.innerHTML=`<tbody><tr><td class="empty">${empty}</td></tr></tbody>`; return;} el.innerHTML=`<thead><tr>${columns.map(c=>`<th>${c.label}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(c=>`<td>${c.render(r)}</td>`).join('')}</tr>`).join('')}</tbody>` }
+async function load(){
+  const data=await AssessmentApi.loadDashboard(1000);
+  document.getElementById('generatedAt').textContent=`Actualizado: ${fmtDate(data.generatedAt)}`;
+  const s=data.summary||{};
+  document.getElementById('metrics').innerHTML=[
+    metric('Técnicos únicos', s.uniqueTechnicians),
+    metric('Tests iniciados', s.totalStarts),
+    metric('Resultados enviados', s.totalSubmissions),
+    metric('Nota media', s.averageScore!=null?`${s.averageScore}%`:'—'),
+    metric('Tiempo medio', s.averageDurationSeconds!=null?fmtDuration(s.averageDurationSeconds):'—'),
+    metric('Pass rate', s.passRate!=null?`${s.passRate}%`:'—')
+  ].join('');
+
+  renderTable(document.getElementById('latestTable'),[
+    {label:'Técnico',render:r=>`<strong>${esc(r.technician)}</strong>`},
+    {label:'Resultado',render:r=>pill(r.passed?'PASS':'REVIEW', r.passed?'ok':'warn')},
+    {label:'Nota',render:r=>r.scorePercent!=null?`${r.scorePercent}%`:'—'},
+    {label:'Nivel',render:r=>esc(r.level||'—')},
+    {label:'Tiempo',render:r=>fmtDuration(r.durationSeconds)},
+    {label:'Fecha',render:r=>fmtDate(r.submittedAt)}
+  ], data.latestResults||[], 'Todavía no hay resultados enviados.');
+
+  renderTable(document.getElementById('submissionsTable'),[
+    {label:'Fecha',render:r=>fmtDate(r.submittedAt)},
+    {label:'Técnico',render:r=>`<strong>${esc(r.technician)}</strong><div class="small">${esc(r.model||'')}</div>`},
+    {label:'Nota',render:r=>r.scorePercent!=null?`${r.scorePercent}%`:'—'},
+    {label:'Estado',render:r=>pill(r.passed?'PASS':'REVIEW', r.passed?'ok':'warn')},
+    {label:'Nivel',render:r=>esc(r.level||'—')},
+    {label:'Tiempo',render:r=>fmtDuration(r.durationSeconds)},
+    {label:'Críticos',render:r=>r.criticalFails ?? '—'},
+    {label:'IP',render:r=>`<span class="mono">${esc(r.ip||'—')}</span>`}
+  ], data.recentSubmissions||[], 'Todavía no hay envíos.');
+
+  renderTable(document.getElementById('startsTable'),[
+    {label:'Inicio',render:r=>fmtDate(r.startedAt)},
+    {label:'Técnico',render:r=>`<strong>${esc(r.technician)}</strong>`},
+    {label:'Modelo',render:r=>esc(r.model||'—')},
+    {label:'IP',render:r=>`<span class="mono">${esc(r.ip||'—')}</span>`}
+  ], data.recentStarts||[], 'Aún no hay inicios registrados con la versión nueva.');
+
+  renderTable(document.getElementById('loginsTable'),[
+    {label:'Login',render:r=>fmtDate(r.ts)},
+    {label:'Usuario',render:r=>esc(r.user||'—')},
+    {label:'IP',render:r=>`<span class="mono">${esc(r.ip||'—')}</span>`}
+  ], data.recentLogins||[], 'Sin logins todavía.');
+}
+
+document.getElementById('refreshBtn').addEventListener('click',load);
+load().catch(err=>{console.error(err); alert('No pude cargar el dashboard todavía.');});
+</script>
+</body>
+</html>
